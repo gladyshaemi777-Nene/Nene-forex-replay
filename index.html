@@ -14,7 +14,7 @@ label{display:block;font-size:12px;color:#b8c4df;margin:10px 0 5px}
 input,select,button{font-size:15px;border-radius:8px;padding:11px;border:1px solid #394762;background:#0b1223;color:white;width:100%}
 button{background:#176b8b;border:0;font-weight:bold;margin-top:8px}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-#chart{width:100%;height:300px;display:block;background:#080d19;border-radius:8px}
+#chart{width:100%;height:340px;display:block;background:#080d19;border-radius:8px;touch-action:none}.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:9px 0}.tools button{font-size:12px;padding:10px 4px;margin:0}.tools button.active{background:#d39b35;color:#101522}.chartnote{font-size:11px;color:#aab6d3;margin:6px 0}
 .small{font-size:12px;color:#aab6d3}
 .stat{font-size:18px;font-weight:bold}
 .buy{background:#176c50}.sell{background:#943e51}
@@ -39,36 +39,206 @@ button{background:#176b8b;border:0;font-weight:bold;margin-top:8px}
 </div>
 <div class="panel">
 <div class="row"><div><span class="small">Current replay candle</span><div class="stat" id="position">0 / 0</div></div><div><span class="small">Candle close</span><div class="stat" id="price">—</div></div></div>
-<canvas id="chart"></canvas><div class="row"><button id="back">◀ Previous</button><button id="next">Next candle ▶</button></div><button id="reset">Restart replay</button><p id="candleInfo">Load data to begin.</p>
+<div class="tools" id="drawingTools"><button data-tool="pan" class="active">Move / Select</button><button data-tool="trend">Trend line</button><button data-tool="rect">Rectangle zone</button><button data-tool="fib">Fibonacci</button><button data-tool="undo">Undo drawing</button><button data-tool="clear">Clear drawings</button></div><p class="chartnote" id="drawHint">Choose a drawing tool, then tap two points on the chart. Price scale is on the right.</p><canvas id="chart"></canvas><div class="row"><button id="back">◀ Previous</button><button id="next">Next candle ▶</button></div>
+<div class="row"><button id="play">▶ Play candle</button><button id="pause" disabled>Ⅱ Pause</button></div>
+<div class="row">
+<div><label>Playback mode</label><select id="playMode"><option value="step">Skip whole candle</option><option value="timed">Form candle over time</option></select></div>
+<div><label>Playback speed</label><select id="playSpeed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10" selected>10×</option><option value="30">30×</option><option value="60">60×</option></select></div>
 </div>
-<div class="panel"><h3>Practice trade</h3><p class="small">Simulated trades only. No broker orders are placed.</p>
-<div class="row"><button class="buy" id="buy">Simulate Buy</button><button class="sell" id="sell">Simulate Sell</button></div>
-<div class="row"><div><label>Entry</label><div class="stat" id="entry">—</div></div><div><label>Result (price change)</label><div class="stat" id="result">—</div></div></div>
-<button id="close">Close simulated trade</button><p id="tradeStatus">No open practice trade.</p></div>
+<div class="small" style="margin:8px 0 4px">Candle formation progress</div><div style="height:7px;background:#26334b;border-radius:8px;overflow:hidden"><div id="playProgress" style="height:100%;width:0%;background:#31d6a0;transition:width .12s"></div></div>
+<p class="small" id="playStatus">Timed mode uses actual historical 1-minute candles. Exact tick-by-tick movement requires tick data.</p>
+<button id="reset">Restart replay</button><p id="candleInfo">Load data to begin.</p>
+</div>
+<div class="panel"><h3>Practice account</h3><p class="small">Virtual money only. No broker orders are placed. Account results are estimates and exclude spread, commission and swaps.</p>
+<div class="row">
+<div><label>Starting balance (USD)</label><input id="startingBalance" type="number" min="1" step="100" value="1000"></div>
+<div><label>Position size (lots)</label><input id="lotSize" type="number" min="0.01" max="100" step="0.01" value="0.01"></div>
+</div>
+<div class="row">
+<div><label>Leverage</label><select id="leverage"><option value="30">1:30</option><option value="50">1:50</option><option value="100" selected>1:100</option><option value="200">1:200</option><option value="500">1:500</option></select></div>
+<div><label>Account action</label><button id="resetAccount">Set / reset account</button></div>
+</div>
+<div class="row">
+<div><span class="small">Balance</span><div class="stat" id="accountBalance">$1,000.00</div></div>
+<div><span class="small">Equity</span><div class="stat" id="accountEquity">$1,000.00</div></div>
+</div>
+<div class="row">
+<div><span class="small">Floating P/L</span><div class="stat" id="floatingPnl">$0.00</div></div>
+<div><span class="small">Used margin (est.)</span><div class="stat" id="usedMargin">$0.00</div></div>
+</div>
+<div class="row"><button class="buy" id="buy">BUY / LONG</button><button class="sell" id="sell">SELL / SHORT</button></div>
+<div class="row"><div><label>Entry price</label><div class="stat" id="entry">—</div></div><div><label>Open trade P/L</label><div class="stat" id="result">—</div></div></div>
+<button id="close">Close position</button><p id="tradeStatus">No open position. Load data to begin.</p>
+<p class="small">P/L uses pip-value estimates (about $10 per pip per standard lot for USD-quoted pairs; USD/JPY is adjusted). Cross-pair conversion is approximate.</p></div>
 <script>
 const $=id=>document.getElementById(id),canvas=$("chart"),ctx=canvas.getContext("2d");
-let candles=[],shown=0,trade=null;
+let candles=[],shown=0,trade=null,tool="pan",pending=null,drawings=[];
+let playTimer=null,intrabarCache=new Map(),partialCandle=null,partialIndex=0,currentIntrabars=[],playIntervalMs=0;
+let accountBalance=1000,accountStart=1000;
+const axis=62,topPad=16,bottomPad=24;
+function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));const hints={pan:'Move / Select: chart is in viewing mode. Choose a drawing tool to mark the chart.',trend:'Trend line: tap the start point, then tap the end point.',rect:'Rectangle zone: tap one corner, then the opposite corner.',fib:'Fibonacci: tap the swing low/high points in order; levels will be drawn between them.'};$('drawHint').textContent=hints[t]||'Drawing tool selected.';draw()}
 function resizeCanvas(){const r=canvas.getBoundingClientRect(),d=window.devicePixelRatio||1;canvas.width=Math.max(1,r.width*d);canvas.height=Math.max(1,r.height*d);ctx.setTransform(d,0,0,d,0,0);draw()}
-function draw(){const w=canvas.clientWidth,h=canvas.clientHeight;ctx.clearRect(0,0,w,h);ctx.fillStyle="#080d19";ctx.fillRect(0,0,w,h);
-if(!candles.length||shown===0){ctx.fillStyle="#aab6d3";ctx.font="14px Arial";ctx.fillText("Load historical data to view candles",12,30);return}
-const data=candles.slice(0,shown).slice(-55);let lo=Math.min(...data.map(c=>c.low)),hi=Math.max(...data.map(c=>c.high));if(hi===lo){hi+=.001;lo-=.001}
-const pad=12,top=15,bottom=h-22,step=(w-pad*2)/data.length,y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
-ctx.strokeStyle="#26334b";for(let i=0;i<5;i++){let yy=top+(bottom-top)*i/4;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w,yy);ctx.stroke()}
-data.forEach((c,i)=>{let x=pad+i*step+step/2;ctx.strokeStyle=ctx.fillStyle=c.close>=c.open?"#31d6a0":"#ff657a";ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();let yy=Math.min(y(c.open),y(c.close)),hh=Math.max(1,Math.abs(y(c.open)-y(c.close)));ctx.fillRect(x-Math.max(1,step*.28),yy,Math.max(2,step*.56),hh)});
-ctx.fillStyle="#cbd5e1";ctx.font="11px Arial";ctx.fillText(hi.toFixed(5),4,12);ctx.fillText(lo.toFixed(5),4,h-5)}
-function update(){ $("position").textContent=shown+" / "+candles.length;if(!shown){$("price").textContent="—";$("candleInfo").textContent="Load data to begin.";draw();return}
-const c=candles[shown-1];$("price").textContent=c.close;$("candleInfo").textContent=c.time+" · O "+c.open+" H "+c.high+" L "+c.low+" C "+c.close;
-if(trade)$("result").textContent=((c.close-trade.entry)*(trade.side==="buy"?1:-1)).toFixed(5);draw()}
-$("load").onclick=async()=>{const key=$("apiKey").value.trim();if(!key){$("status").textContent="Please enter your API key.";return}
-$("status").textContent="Loading data…";$("load").disabled=true;
-try{const url="https://api.twelvedata.com/time_series?symbol="+encodeURIComponent($("pair").value)+"&interval="+encodeURIComponent($("interval").value)+"&outputsize="+$("count").value+"&apikey="+encodeURIComponent(key);
-const response=await fetch(url),data=await response.json();if(!response.ok||data.status==="error"||!data.values)throw Error(data.message||"Data unavailable. Check your key, plan and API allowance.");
-candles=data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close}));shown=Math.min(30,candles.length);trade=null;$("entry").textContent="—";$("result").textContent="—";$("tradeStatus").textContent="No open practice trade.";$("status").textContent="Loaded "+candles.length+" candles. Replay is ready.";update()
-}catch(e){$("status").textContent="Could not load: "+e.message}finally{$("load").disabled=false}};
-$("next").onclick=()=>{if(shown<candles.length){shown++;update()}};$("back").onclick=()=>{if(shown>1){shown--;update()}};
-$("reset").onclick=()=>{shown=Math.min(30,candles.length);trade=null;$("entry").textContent="—";$("result").textContent="—";$("tradeStatus").textContent="Replay restarted.";update()};
-function openTrade(side){if(!shown){$("tradeStatus").textContent="Load data first.";return}if(trade){$("tradeStatus").textContent="Close your current trade first.";return}trade={side,entry:candles[shown-1].close};$("entry").textContent=trade.entry;$("result").textContent="0.00000";$("tradeStatus").textContent="Open simulated "+side.toUpperCase()+" at candle "+shown+"."}
-$("buy").onclick=()=>openTrade("buy");$("sell").onclick=()=>openTrade("sell");
-$("close").onclick=()=>{if(!trade){$("tradeStatus").textContent="No open trade.";return}const c=candles[shown-1],diff=(c.close-trade.entry)*(trade.side==="buy"?1:-1);$("result").textContent=diff.toFixed(5);$("tradeStatus").textContent="Trade closed. Price change: "+diff.toFixed(5);trade=null};
-window.addEventListener("resize",resizeCanvas);resizeCanvas();
-</script></body></html>
+function visibleData(){const data=candles.slice(Math.max(0,shown-55),shown);if(partialCandle)data.push(partialCandle);return data}
+function draw(){const w=canvas.clientWidth,h=canvas.clientHeight,plotW=Math.max(20,w-axis);ctx.clearRect(0,0,w,h);ctx.fillStyle="#080d19";ctx.fillRect(0,0,w,h);
+const data=visibleData();if(!data.length){ctx.fillStyle="#aab6d3";ctx.font="14px Arial";ctx.fillText("Load historical data to view candles",12,30);return}
+let lo=Math.min(...data.map(c=>c.low)),hi=Math.max(...data.map(c=>c.high));if(hi===lo){hi+=.0001;lo-=.0001}const extra=(hi-lo)*.07;lo-=extra;hi+=extra;
+const left=8,right=plotW-8,top=topPad,bottom=h-bottomPad,step=(right-left)/Math.max(data.length,1),y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top),xFor=idx=>left+(idx-(shown-data.length)+.5)*step;
+ctx.font="11px Arial";ctx.strokeStyle="#26334b";ctx.fillStyle="#aab6d3";ctx.lineWidth=1;
+for(let i=0;i<6;i++){let val=hi-(hi-lo)*i/5,yy=top+(bottom-top)*i/5;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(plotW,yy);ctx.stroke();ctx.fillText(formatPrice(val),plotW+6,yy+4)}
+ctx.fillStyle="#111a2b";ctx.fillRect(plotW,0,axis,h);ctx.strokeStyle="#34425c";ctx.beginPath();ctx.moveTo(plotW,0);ctx.lineTo(plotW,h);ctx.stroke();
+data.forEach((c,i)=>{let x=left+i*step+step/2;ctx.strokeStyle=ctx.fillStyle=c.close>=c.open?"#31d6a0":"#ff657a";ctx.lineWidth=Math.max(1,Math.min(2,step*.12));ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();let yy=Math.min(y(c.open),y(c.close)),hh=Math.max(1,Math.abs(y(c.open)-y(c.close)));ctx.fillRect(x-Math.max(1,step*.30),yy,Math.max(2,step*.60),hh)});
+// current price marker
+const last=data[data.length-1];if(last){let yy=y(last.close);ctx.strokeStyle="#e9c46a";ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(plotW,yy);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="#d39b35";ctx.fillRect(plotW,yy-9,axis,18);ctx.fillStyle="#111522";ctx.font="bold 10px Arial";ctx.fillText(formatPrice(last.close),plotW+3,yy+3)}
+// drawings are anchored to candle number and price
+for(const d of drawings){const x1=xFor(d.a.i),yy1=y(d.a.p),x2=xFor(d.b.i),yy2=y(d.b.p);ctx.save();ctx.lineWidth=1.5;ctx.strokeStyle=d.color||"#f5c451";ctx.fillStyle=(d.color||"#f5c451")+"22";
+if(d.type==='trend'){ctx.beginPath();ctx.moveTo(x1,yy1);ctx.lineTo(x2,yy2);ctx.stroke();}
+if(d.type==='rect'){ctx.fillRect(x1,yy1,x2-x1,yy2-yy1);ctx.strokeRect(x1,yy1,x2-x1,yy2-yy1)}
+if(d.type==='fib'){const levels=[0,.236,.382,.5,.618,.786,1],p1=d.a.p,p2=d.b.p;levels.forEach((f)=>{let price=p2+(p1-p2)*f,yy=y(price);ctx.strokeStyle="#b79cff";ctx.beginPath();ctx.moveTo(Math.min(x1,x2),yy);ctx.lineTo(plotW,yy);ctx.stroke();ctx.fillStyle="#d8c9ff";ctx.font="10px Arial";ctx.fillText((f*100).toFixed(1).replace('.0','')+'%  '+formatPrice(price),Math.min(x1,x2)+4,yy-3)})}
+ctx.restore()}
+if(pending){ctx.fillStyle="#f5c451";ctx.beginPath();ctx.arc(pending.x,pending.y,4,0,Math.PI*2);ctx.fill()}
+}
+function formatPrice(v){const pair=$('pair').value;return Number(v).toFixed(pair.includes('JPY')?3:5)}
+function pointFromEvent(e){const r=canvas.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,plotW=canvas.clientWidth-axis,data=visibleData();if(!data.length)return null;let lo=Math.min(...data.map(c=>c.low)),hi=Math.max(...data.map(c=>c.high));if(hi===lo){hi+=.0001;lo-=.0001}const extra=(hi-lo)*.07;lo-=extra;hi+=extra;const left=8,right=plotW-8,top=topPad,bottom=canvas.clientHeight-bottomPad,step=(right-left)/data.length;const ix=Math.max(0,Math.min(data.length-1,Math.floor((px-left)/step)));return {x:px,y:py,i:shown-data.length+ix,p:hi-(py-top)/(bottom-top)*(hi-lo)}}
+canvas.addEventListener('pointerdown',e=>{if(tool==='pan')return;const pt=pointFromEvent(e);if(!pt)return;if(!pending){pending=pt;$('drawHint').textContent='Now tap the second point.';draw();return}const a={i:pending.i,p:pending.p},b={i:pt.i,p:pt.p};if(tool==='trend'||tool==='rect'||tool==='fib')drawings.push({type:tool,a,b,color:tool==='fib'?'#b79cff':'#f5c451'});pending=null;setTool(tool)});
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(b.dataset.tool==='undo'){drawings.pop();pending=null;draw();return}if(b.dataset.tool==='clear'){drawings=[];pending=null;draw();return}setTool(b.dataset.tool)});
+function currentPrice(){return partialCandle?partialCandle.close:(shown?candles[shown-1].close:0)}
+function pipSize(){return $("pair").value.includes("JPY")?0.01:0.0001}
+function estimatePnl(t,price){
+ const pips=(price-t.entry)*(t.side==="buy"?1:-1)/pipSize();
+ const pair=$("pair").value,quote=pair.split("/")[1];
+ let pipUsd=10;
+ if(quote==="JPY")pipUsd=1000/Math.max(price,0.00001);
+ else if(quote!=="USD")pipUsd=10; // cross-pair conversion estimate
+ return pips*pipUsd*t.lots;
+}
+function updateAccount(){
+ const price=currentPrice();
+ const floating=trade&&price?estimatePnl(trade,price):0;
+ const leverage=Number($("leverage").value)||100;
+ const margin=trade?(trade.lots*100000/leverage):0;
+ $("accountBalance").textContent="$"+accountBalance.toFixed(2);
+ $("accountEquity").textContent="$"+(accountBalance+floating).toFixed(2);
+ $("floatingPnl").textContent=(floating<0?"-":"+")+"$"+Math.abs(floating).toFixed(2);
+ $("floatingPnl").style.color=floating<0?"#ff657a":"#31d6a0";
+ $("usedMargin").textContent="$"+margin.toFixed(2);
+ if(trade){
+  $("result").textContent=(floating<0?"-":"+")+"$"+Math.abs(floating).toFixed(2);
+  $("tradeStatus").textContent=trade.side.toUpperCase()+" "+trade.lots.toFixed(2)+" lots · Entry "+formatPrice(trade.entry)+" · "+(trade.side==="buy"?"LONG":"SHORT")+" position open.";
+ }
+}
+function update(){
+ $("position").textContent=shown+" / "+candles.length+(partialCandle?" · forming":"");
+ if(!shown){$("price").textContent="—";$("candleInfo").textContent="Load data to begin.";draw();return}
+ const c=partialCandle||candles[shown-1];
+ $("price").textContent=formatPrice(c.close);
+ $("candleInfo").textContent=c.time+" · O "+c.open+" H "+c.high+" L "+c.low+" C "+c.close+(partialCandle?" · forming":"");
+ if(trade)$("result").textContent=((c.close-trade.entry)*(trade.side==="buy"?1:-1)).toFixed(5);
+ draw();
+}
+
+function intervalMinutes(v){return {"1min":1,"5min":5,"15min":15,"30min":30,"1h":60,"4h":240,"1day":1440}[v]||5}
+function parseStamp(s){return Date.parse(String(s).replace(" ","T")+"Z")}
+function formatUtcStamp(ms){
+ const d=new Date(ms),p=n=>String(n).padStart(2,"0");
+ return d.getUTCFullYear()+"-"+p(d.getUTCMonth()+1)+"-"+p(d.getUTCDate())+" "+p(d.getUTCHours())+":"+p(d.getUTCMinutes())+":00";
+}
+function findAtOrBefore(list,stamp){
+ let found=-1;
+ for(let i=0;i<list.length;i++){if(parseStamp(list[i].time)<=stamp)found=i;else break}
+ return found;
+}
+async function requestSeries(interval,count,key,pair){
+ const url="https://api.twelvedata.com/time_series?symbol="+encodeURIComponent(pair)+"&interval="+encodeURIComponent(interval)+"&outputsize="+count+"&timezone=UTC&apikey="+encodeURIComponent(key);
+ const response=await fetch(url),data=await response.json();
+ if(!response.ok||data.status==="error"||!data.values)throw Error(data.message||"Data unavailable. Check your API key, plan and API allowance.");
+ return data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close}));
+}
+async function loadIntrabars(c){
+ if(intrabarCache.has(c.time))return intrabarCache.get(c.time);
+ const mins=intervalMinutes($("interval").value);
+ if(mins<=1)throw Error("A 1-minute candle cannot be reconstructed from 1-minute OHLC data. Choose 5 minutes or higher.");
+ const start=parseStamp(c.time),end=start+mins*60000;
+ const url="https://api.twelvedata.com/time_series?symbol="+encodeURIComponent($("pair").value)+"&interval=1min&start_date="+encodeURIComponent(formatUtcStamp(start))+"&end_date="+encodeURIComponent(formatUtcStamp(end-60000))+"&outputsize="+Math.min(mins+2,500)+"&timezone=UTC&apikey="+encodeURIComponent($("apiKey").value.trim());
+ const response=await fetch(url),data=await response.json();
+ if(!response.ok||data.status==="error"||!data.values)throw Error(data.message||"Could not retrieve historical 1-minute data for this candle.");
+ const bars=data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close}));
+ if(!bars.length)throw Error("No historical 1-minute data was returned for this candle.");
+ intrabarCache.set(c.time,bars);return bars;
+}
+function stopPlayback(){
+ if(playTimer){clearInterval(playTimer);playTimer=null}
+ $("pause").disabled=true;$("play").disabled=false;
+}
+function updateProgress(){
+ const pct=currentIntrabars.length?100*partialIndex/currentIntrabars.length:0;
+ $("playProgress").style.width=pct+"%";
+}
+function finishTimedCandle(){
+ if(playTimer){clearInterval(playTimer);playTimer=null}
+ shown++;partialCandle=null;currentIntrabars=[];partialIndex=0;updateProgress();update();
+ $("play").disabled=false;$("pause").disabled=true;
+ $("playStatus").textContent="Candle closed. Press Play to form the next candle.";
+}
+function runTimedTicks(){
+ if(playTimer||!currentIntrabars.length)return;
+ $("play").disabled=true;$("pause").disabled=false;
+ playTimer=setInterval(()=>{
+  if(partialIndex>=currentIntrabars.length){finishTimedCandle();return}
+  const b=currentIntrabars[partialIndex++];
+  partialCandle.high=Math.max(partialCandle.high,b.high);
+  partialCandle.low=Math.min(partialCandle.low,b.low);
+  partialCandle.close=b.close;
+  updateProgress();update();
+ },playIntervalMs);
+}
+async function startTimedCandle(){
+ if(!candles.length||shown>=candles.length){$("playStatus").textContent="End of loaded history.";stopPlayback();return}
+ if(partialCandle&&currentIntrabars.length){runTimedTicks();$("playStatus").textContent="Resuming candle formation.";return}
+ $("play").disabled=true;$("playStatus").textContent="Loading historical 1-minute price data…";
+ try{
+  const target=candles[shown],bars=await loadIntrabars(target);
+  currentIntrabars=bars;partialIndex=0;
+  partialCandle={time:target.time,open:bars[0].open,high:bars[0].open,low:bars[0].open,close:bars[0].open};
+  const totalDuration=intervalMinutes($("interval").value)*60000/Number($("playSpeed").value);
+  playIntervalMs=Math.max(100,totalDuration/bars.length);
+  updateProgress();update();
+  $("playStatus").textContent="Forming from "+bars.length+" historical 1-minute candles. Speed "+$("playSpeed").value+"×.";
+  runTimedTicks();
+ }catch(e){
+  stopPlayback();$("playStatus").textContent="Timed replay unavailable: "+e.message;
+ }
+}
+async function changeTimeframe(){
+ if(!candles.length)return;
+ stopPlayback();
+ const oldInterval=$("interval").dataset.loaded||"5min";
+ const anchor=partialCandle?parseStamp(partialCandle.time):parseStamp(candles[Math.max(0,shown-1)].time);
+ $("status").textContent="Loading new timeframe and aligning to the same replay time…";
+ try{
+  const next=await requestSeries($("interval").value,$("count").value,$("apiKey").value.trim(),$("pair").value);
+  if(!next.length)throw Error("No candles returned for the selected timeframe.");
+  candles=next;
+  let ix=findAtOrBefore(candles,anchor);
+  if(ix<0)ix=0;
+  shown=Math.min(candles.length,ix+1);
+  partialCandle=null;currentIntrabars=[];partialIndex=0;intrabarCache.clear();updateProgress();
+  $("interval").dataset.loaded=$("interval").value;
+  $("status").textContent="Timeframe changed. Replay aligned to "+candles[shown-1].time+" UTC.";
+  update();
+ }catch(e){
+  $("interval").value=oldInterval;
+  $("status").textContent="Could not change timeframe: "+e.message;
+ }
+}
+$("interval").addEventListener("change",changeTimeframe);
+$("pair").addEventListener("change",()=>{if(candles.length)$("status").textContent="Pair changed. Load historical data again to avoid mixing pairs."});
+$("load").onclick=async()=>{
+ const key=$("apiKey").value.trim();
+ if(!key){$("status").textContent="Please enter your API key.";return}
+ stopPlayback();$("status").textContent="Loading data…";$("load").disabled=true;
+ try{
+  candles=await requestSeries($("interval").value,$("count").value,key,$("pair").value);
+  shown=Math.min(30,candles.length);trade=null;drawings=[];partialCandle=null;currentIntrabars=[];partialIndex=0;intrabarCache.clear();
+  $("interval").dataset.loaded=$("interval").value;
+  $("entry").textContent="—";$("result").textContent="—";$("tradeStatus").textContent="No open practice trade.";
+  updateProgress();$("status").textContent="Loaded "+candles.l
