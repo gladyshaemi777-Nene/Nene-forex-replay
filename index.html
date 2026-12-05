@@ -60,7 +60,7 @@ input[type=color]{width:54px;height:36px;padding:2px}
 <option value="1min">1 minute</option><option value="5min" selected>5 minutes</option><option value="15min">15 minutes</option><option value="30min">30 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option><option value="1day">1 day</option>
 </select></div></div>
 <label>Historical candles to request</label><select id="count"><option value="100">100 candles</option><option value="300" selected>300 candles</option><option value="500">500 candles</option></select>
-<button id="load">Load historical data</button><p id="status">Enter your API key, then load historical data.</p>
+<button id="load" type="button" onclick="loadHistoricalData()">Load historical data</button><p id="status">Enter your API key, then load historical data.</p>
 </div></details>
 <div class="panel">
 <div class="row"><div><span class="small">Current replay candle</span><div class="stat" id="position">0 / 0</div></div><div><span class="small">Candle close</span><div class="stat" id="price">—</div></div></div>
@@ -107,6 +107,16 @@ input[type=color]{width:54px;height:36px;padding:2px}
 <button id="close">Close position</button><p id="tradeStatus">No open position. Load data to begin.</p>
 <p class="small">P/L uses pip-value estimates (about $10 per pip per standard lot for USD-quoted pairs; USD/JPY is adjusted). Cross-pair conversion is approximate.</p></div></details>
 <script>
+window.addEventListener("error",function(e){
+ const box=document.getElementById("appError");
+ if(box){box.style.display="block";box.textContent="JavaScript error: "+(e.message||"Unknown error");}
+ const status=document.getElementById("status");
+ if(status && status.textContent==="Enter your API key, then load historical data.") status.textContent="App script error. Please send a screenshot of the error message above.";
+});
+window.addEventListener("unhandledrejection",function(e){
+ const box=document.getElementById("appError");
+ if(box){box.style.display="block";box.textContent="Request error: "+(e.reason && e.reason.message ? e.reason.message : String(e.reason));}
+});
 const $=id=>document.getElementById(id),canvas=$("chart"),ctx=canvas.getContext("2d");
 let candles=[],shown=0,trade=null,tool="pan",pending=null,drawings=[];
 let playTimer=null,intrabarCache=new Map(),partialCandle=null,partialIndex=0,currentIntrabars=[],playIntervalMs=0;
@@ -185,7 +195,16 @@ function findAtOrBefore(list,stamp){
 }
 async function requestSeries(interval,count,key,pair){
  const url="https://api.twelvedata.com/time_series?symbol="+encodeURIComponent(pair)+"&interval="+encodeURIComponent(interval)+"&outputsize="+count+"&timezone=UTC&apikey="+encodeURIComponent(key);
- const response=await fetch(url),data=await response.json();
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),20000);
+ let response,data;
+ try{
+  response=await fetch(url,{signal:controller.signal});
+  data=await response.json();
+ }catch(err){
+  if(err.name==="AbortError")throw Error("The data request timed out. Check your connection and try again.");
+  throw Error("Could not reach Twelve Data. Check your internet connection or browser network access.");
+ }finally{clearTimeout(timeout)}
  if(!response.ok||data.status==="error"||!data.values)throw Error(data.message||"Data unavailable. Check your API key, plan and API allowance.");
  return data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close}));
 }
@@ -199,32 +218,4 @@ async function loadIntrabars(c){
  if(!response.ok||data.status==="error"||!data.values)throw Error(data.message||"Could not retrieve historical 1-minute data for this candle.");
  const bars=data.values.slice().reverse().map(v=>({time:v.datetime,open:+v.open,high:+v.high,low:+v.low,close:+v.close}));
  if(!bars.length)throw Error("No historical 1-minute data was returned for this candle.");
- intrabarCache.set(c.time,bars);return bars;
-}
-function stopPlayback(){
- if(playTimer){clearInterval(playTimer);playTimer=null}
- $("pause").disabled=true;$("play").disabled=false;
-}
-function updateProgress(){
- const pct=currentIntrabars.length?100*partialIndex/currentIntrabars.length:0;
- $("playProgress").style.width=pct+"%";
-}
-function finishTimedCandle(){
- if(playTimer){clearInterval(playTimer);playTimer=null}
- shown++;partialCandle=null;currentIntrabars=[];partialIndex=0;updateProgress();update();
- $("play").disabled=false;$("pause").disabled=true;
- $("playStatus").textContent="Candle closed. Press Play to form the next candle.";
-}
-function runTimedTicks(){
- if(playTimer||!currentIntrabars.length)return;
- $("play").disabled=true;$("pause").disabled=false;
- playTimer=setInterval(()=>{
-  if(partialIndex>=currentIntrabars.length){finishTimedCandle();return}
-  const b=currentIntrabars[partialIndex++];
-  partialCandle.high=Math.max(partialCandle.high,b.high);
-  partialCandle.low=Math.min(partialCandle.low,b.low);
-  partialCandle.close=b.close;
-  updateProgress();update();
- },playIntervalMs);
-}
-async function startTimedCandl
+ intra
