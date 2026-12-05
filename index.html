@@ -6,24 +6,49 @@
 <title>Nene Forex Replay</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#0b1020;color:#eef2ff;font-family:Arial,sans-serif;padding:14px}
-h2{margin:4px 0 5px;color:#7dd3fc}
-p{color:#aab6d3;font-size:13px}
-.panel{background:#151d31;padding:13px;border-radius:12px;margin:12px 0}
-label{display:block;font-size:12px;color:#b8c4df;margin:10px 0 5px}
-input,select,button{font-size:15px;border-radius:8px;padding:11px;border:1px solid #394762;background:#0b1223;color:white;width:100%}
-button{background:#176b8b;border:0;font-weight:bold;margin-top:8px}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-#chart{width:100%;height:340px;display:block;background:#080d19;border-radius:8px;touch-action:none}.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:9px 0}.tools button{font-size:12px;padding:10px 4px;margin:0}.tools button.active{background:#d39b35;color:#101522}.chartnote{font-size:11px;color:#aab6d3;margin:6px 0}
+:root{color-scheme:dark}
+body{margin:0;background:#0b1020;color:#eef2ff;font-family:Arial,sans-serif;padding:10px;max-width:1100px;margin-inline:auto}
+h2{margin:4px 0 5px;color:#7dd3fc;font-size:22px}
+p{color:#aab6d3;font-size:13px;line-height:1.4}
+.panel{background:#151d31;padding:12px;border-radius:12px;margin:10px 0}
+label{display:block;font-size:12px;color:#b8c4df;margin:9px 0 5px}
+input,select,button{font-size:15px;border-radius:9px;padding:11px;border:1px solid #394762;background:#0b1223;color:white;width:100%;min-height:42px}
+button{background:#176b8b;border:0;font-weight:bold;margin-top:7px;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.5}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .small{font-size:12px;color:#aab6d3}
 .stat{font-size:18px;font-weight:bold}
 .buy{background:#176c50}.sell{background:#943e51}
+details.toolbox{background:#151d31;border-radius:12px;margin:10px 0;overflow:hidden}
+details.toolbox>summary{list-style:none;cursor:pointer;padding:15px 14px;font-weight:bold;color:#dce8ff;background:#1b2942;touch-action:manipulation}
+details.toolbox>summary::-webkit-details-marker{display:none}
+details.toolbox>summary:after{content:"＋";float:right;color:#7dd3fc}
+details.toolbox[open]>summary:after{content:"−"}
+.toolbox-content{padding:12px}
+#chartWrap{position:relative;background:#080d19;border-radius:10px;overflow:hidden}
+#chart{width:100%;height:62dvh;min-height:390px;max-height:760px;display:block;background:#080d19;touch-action:none}
+.chart-toolbar{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.chart-toolbar button{font-size:12px;padding:9px 3px;margin:0}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+.tools button{font-size:12px;padding:10px 4px;margin:0}
+.tools button.active{background:#d39b35;color:#101522}
+.chartnote{font-size:11px;color:#aab6d3;margin:6px 0}
+.color-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.color-grid label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:3px 0}
+input[type=color]{width:54px;height:36px;padding:2px}
+#chartWrap.fullscreen{position:fixed;inset:0;z-index:9999;border-radius:0;background:#080d19;padding:8px;display:flex;flex-direction:column}
+#chartWrap.fullscreen #chart{height:calc(100dvh - 78px);max-height:none;min-height:0;flex:1}
+#chartWrap.fullscreen .chart-toolbar{flex-shrink:0}
+#chartWrap.fullscreen #exitFullscreen{display:block}
+#exitFullscreen{display:none}
+#appError{display:none;background:#5a2430;color:#fff;padding:10px;border-radius:8px;font-size:12px;margin:8px 0}
+@media(max-width:420px){body{padding:8px}.panel{padding:10px}#chart{height:64dvh;min-height:360px}.chart-toolbar{grid-template-columns:repeat(4,1fr)}}
 </style>
 </head>
 <body>
 <h2>⚡ Nene Forex Replay</h2>
-<p>Practice historical forex price action, one candle at a time.</p>
-<div class="panel">
+<p>Practice historical forex price action, one candle at a time.</p><div id="appError"></div>
+<details class="toolbox" open><summary>Historical data & market settings</summary><div class="toolbox-content">
 <label>Twelve Data API key</label>
 <input id="apiKey" type="password" placeholder="Enter your own API key" autocomplete="off">
 <p class="small">Enter your key only when using the app. This page does not save it to GitHub, but API requests may expose it to the data provider and browser network tools. For stronger protection, use a private API proxy.</p>
@@ -36,10 +61,21 @@ button{background:#176b8b;border:0;font-weight:bold;margin-top:8px}
 </select></div></div>
 <label>Historical candles to request</label><select id="count"><option value="100">100 candles</option><option value="300" selected>300 candles</option><option value="500">500 candles</option></select>
 <button id="load">Load historical data</button><p id="status">Enter your API key, then load historical data.</p>
-</div>
+</div></details>
 <div class="panel">
 <div class="row"><div><span class="small">Current replay candle</span><div class="stat" id="position">0 / 0</div></div><div><span class="small">Candle close</span><div class="stat" id="price">—</div></div></div>
-<div class="tools" id="drawingTools"><button data-tool="pan" class="active">Move / Select</button><button data-tool="trend">Trend line</button><button data-tool="rect">Rectangle zone</button><button data-tool="fib">Fibonacci</button><button data-tool="undo">Undo drawing</button><button data-tool="clear">Clear drawings</button></div><p class="chartnote" id="drawHint">Choose a drawing tool, then tap two points on the chart. Price scale is on the right.</p><canvas id="chart"></canvas><div class="row"><button id="back">◀ Previous</button><button id="next">Next candle ▶</button></div>
+<details class="toolbox"><summary>Drawing tools & chart appearance</summary><div class="toolbox-content">
+<div class="tools" id="drawingTools"><button data-tool="pan" class="active">Move / Select</button><button data-tool="trend">Trend line</button><button data-tool="rect">Rectangle zone</button><button data-tool="fib">Fibonacci</button><button data-tool="undo">Undo drawing</button><button data-tool="clear">Clear drawings</button></div><p class="chartnote" id="drawHint">Choose a drawing tool, then tap two points on the chart. Price scale is on the right.</p><div class="color-grid">
+<label>Chart background <input id="chartBg" type="color" value="#080d19"></label>
+<label>Grid / scale lines <input id="gridColor" type="color" value="#26334b"></label>
+<label>Bullish candles <input id="bullColor" type="color" value="#31d6a0"></label>
+<label>Bearish candles <input id="bearColor" type="color" value="#ff657a"></label>
+<label>Drawing lines <input id="drawingColor" type="color" value="#f5c451"></label>
+</div></div></details>
+<div id="chartWrap"><canvas id="chart"></canvas><div class="chart-toolbar">
+<button id="zoomIn">＋ Zoom in</button><button id="zoomOut">－ Zoom out</button><button id="zoomReset">Reset zoom</button><button id="fullscreen">Full screen</button><button id="exitFullscreen">Exit full screen</button>
+</div></div>
+<div class="row"><button id="back">◀ Previous</button><button id="next">Next candle ▶</button></div>
 <div class="row"><button id="play">▶ Play candle</button><button id="pause" disabled>Ⅱ Pause</button></div>
 <div class="row">
 <div><label>Playback mode</label><select id="playMode"><option value="step">Skip whole candle</option><option value="timed">Form candle over time</option></select></div>
@@ -49,7 +85,7 @@ button{background:#176b8b;border:0;font-weight:bold;margin-top:8px}
 <p class="small" id="playStatus">Timed mode uses actual historical 1-minute candles. Exact tick-by-tick movement requires tick data.</p>
 <button id="reset">Restart replay</button><p id="candleInfo">Load data to begin.</p>
 </div>
-<div class="panel"><h3>Practice account</h3><p class="small">Virtual money only. No broker orders are placed. Account results are estimates and exclude spread, commission and swaps.</p>
+<details class="toolbox"><summary>Practice account & trading controls</summary><div class="toolbox-content"><h3>Practice account</h3><p class="small">Virtual money only. No broker orders are placed. Account results are estimates and exclude spread, commission and swaps.</p>
 <div class="row">
 <div><label>Starting balance (USD)</label><input id="startingBalance" type="number" min="1" step="100" value="1000"></div>
 <div><label>Position size (lots)</label><input id="lotSize" type="number" min="0.01" max="100" step="0.01" value="0.01"></div>
@@ -69,24 +105,24 @@ button{background:#176b8b;border:0;font-weight:bold;margin-top:8px}
 <div class="row"><button class="buy" id="buy">BUY / LONG</button><button class="sell" id="sell">SELL / SHORT</button></div>
 <div class="row"><div><label>Entry price</label><div class="stat" id="entry">—</div></div><div><label>Open trade P/L</label><div class="stat" id="result">—</div></div></div>
 <button id="close">Close position</button><p id="tradeStatus">No open position. Load data to begin.</p>
-<p class="small">P/L uses pip-value estimates (about $10 per pip per standard lot for USD-quoted pairs; USD/JPY is adjusted). Cross-pair conversion is approximate.</p></div>
+<p class="small">P/L uses pip-value estimates (about $10 per pip per standard lot for USD-quoted pairs; USD/JPY is adjusted). Cross-pair conversion is approximate.</p></div></details>
 <script>
 const $=id=>document.getElementById(id),canvas=$("chart"),ctx=canvas.getContext("2d");
 let candles=[],shown=0,trade=null,tool="pan",pending=null,drawings=[];
 let playTimer=null,intrabarCache=new Map(),partialCandle=null,partialIndex=0,currentIntrabars=[],playIntervalMs=0;
-let accountBalance=1000,accountStart=1000;
+let accountBalance=1000,accountStart=1000,viewCount=55;
 const axis=62,topPad=16,bottomPad=24;
 function setTool(t){tool=t;pending=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));const hints={pan:'Move / Select: chart is in viewing mode. Choose a drawing tool to mark the chart.',trend:'Trend line: tap the start point, then tap the end point.',rect:'Rectangle zone: tap one corner, then the opposite corner.',fib:'Fibonacci: tap the swing low/high points in order; levels will be drawn between them.'};$('drawHint').textContent=hints[t]||'Drawing tool selected.';draw()}
 function resizeCanvas(){const r=canvas.getBoundingClientRect(),d=window.devicePixelRatio||1;canvas.width=Math.max(1,r.width*d);canvas.height=Math.max(1,r.height*d);ctx.setTransform(d,0,0,d,0,0);draw()}
-function visibleData(){const data=candles.slice(Math.max(0,shown-55),shown);if(partialCandle)data.push(partialCandle);return data}
-function draw(){const w=canvas.clientWidth,h=canvas.clientHeight,plotW=Math.max(20,w-axis);ctx.clearRect(0,0,w,h);ctx.fillStyle="#080d19";ctx.fillRect(0,0,w,h);
+function visibleData(){const data=candles.slice(Math.max(0,shown-viewCount),shown);if(partialCandle)data.push(partialCandle);return data}
+function draw(){const w=canvas.clientWidth,h=canvas.clientHeight,plotW=Math.max(20,w-axis);ctx.clearRect(0,0,w,h);ctx.fillStyle=$("chartBg").value;ctx.fillRect(0,0,w,h);
 const data=visibleData();if(!data.length){ctx.fillStyle="#aab6d3";ctx.font="14px Arial";ctx.fillText("Load historical data to view candles",12,30);return}
 let lo=Math.min(...data.map(c=>c.low)),hi=Math.max(...data.map(c=>c.high));if(hi===lo){hi+=.0001;lo-=.0001}const extra=(hi-lo)*.07;lo-=extra;hi+=extra;
 const left=8,right=plotW-8,top=topPad,bottom=h-bottomPad,step=(right-left)/Math.max(data.length,1),y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top),xFor=idx=>left+(idx-(shown-data.length)+.5)*step;
-ctx.font="11px Arial";ctx.strokeStyle="#26334b";ctx.fillStyle="#aab6d3";ctx.lineWidth=1;
+ctx.font="11px Arial";ctx.strokeStyle=$("gridColor").value;ctx.fillStyle="#aab6d3";ctx.lineWidth=1;
 for(let i=0;i<6;i++){let val=hi-(hi-lo)*i/5,yy=top+(bottom-top)*i/5;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(plotW,yy);ctx.stroke();ctx.fillText(formatPrice(val),plotW+6,yy+4)}
 ctx.fillStyle="#111a2b";ctx.fillRect(plotW,0,axis,h);ctx.strokeStyle="#34425c";ctx.beginPath();ctx.moveTo(plotW,0);ctx.lineTo(plotW,h);ctx.stroke();
-data.forEach((c,i)=>{let x=left+i*step+step/2;ctx.strokeStyle=ctx.fillStyle=c.close>=c.open?"#31d6a0":"#ff657a";ctx.lineWidth=Math.max(1,Math.min(2,step*.12));ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();let yy=Math.min(y(c.open),y(c.close)),hh=Math.max(1,Math.abs(y(c.open)-y(c.close)));ctx.fillRect(x-Math.max(1,step*.30),yy,Math.max(2,step*.60),hh)});
+data.forEach((c,i)=>{let x=left+i*step+step/2;ctx.strokeStyle=ctx.fillStyle=c.close>=c.open?$("bullColor").value:$("bearColor").value;ctx.lineWidth=Math.max(1,Math.min(2,step*.12));ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();let yy=Math.min(y(c.open),y(c.close)),hh=Math.max(1,Math.abs(y(c.open)-y(c.close)));ctx.fillRect(x-Math.max(1,step*.30),yy,Math.max(2,step*.60),hh)});
 // current price marker
 const last=data[data.length-1];if(last){let yy=y(last.close);ctx.strokeStyle="#e9c46a";ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(plotW,yy);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="#d39b35";ctx.fillRect(plotW,yy-9,axis,18);ctx.fillStyle="#111522";ctx.font="bold 10px Arial";ctx.fillText(formatPrice(last.close),plotW+3,yy+3)}
 // drawings are anchored to candle number and price
@@ -99,7 +135,7 @@ if(pending){ctx.fillStyle="#f5c451";ctx.beginPath();ctx.arc(pending.x,pending.y,
 }
 function formatPrice(v){const pair=$('pair').value;return Number(v).toFixed(pair.includes('JPY')?3:5)}
 function pointFromEvent(e){const r=canvas.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,plotW=canvas.clientWidth-axis,data=visibleData();if(!data.length)return null;let lo=Math.min(...data.map(c=>c.low)),hi=Math.max(...data.map(c=>c.high));if(hi===lo){hi+=.0001;lo-=.0001}const extra=(hi-lo)*.07;lo-=extra;hi+=extra;const left=8,right=plotW-8,top=topPad,bottom=canvas.clientHeight-bottomPad,step=(right-left)/data.length;const ix=Math.max(0,Math.min(data.length-1,Math.floor((px-left)/step)));return {x:px,y:py,i:shown-data.length+ix,p:hi-(py-top)/(bottom-top)*(hi-lo)}}
-canvas.addEventListener('pointerdown',e=>{if(tool==='pan')return;const pt=pointFromEvent(e);if(!pt)return;if(!pending){pending=pt;$('drawHint').textContent='Now tap the second point.';draw();return}const a={i:pending.i,p:pending.p},b={i:pt.i,p:pt.p};if(tool==='trend'||tool==='rect'||tool==='fib')drawings.push({type:tool,a,b,color:tool==='fib'?'#b79cff':'#f5c451'});pending=null;setTool(tool)});
+canvas.addEventListener('pointerdown',e=>{if(tool==='pan')return;const pt=pointFromEvent(e);if(!pt)return;if(!pending){pending=pt;$('drawHint').textContent='Now tap the second point.';draw();return}const a={i:pending.i,p:pending.p},b={i:pt.i,p:pt.p};if(tool==='trend'||tool==='rect'||tool==='fib')drawings.push({type:tool,a,b,color:tool==='fib'?'#b79cff':$('drawingColor').value});pending=null;setTool(tool)});
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(b.dataset.tool==='undo'){drawings.pop();pending=null;draw();return}if(b.dataset.tool==='clear'){drawings=[];pending=null;draw();return}setTool(b.dataset.tool)});
 function currentPrice(){return partialCandle?partialCandle.close:(shown?candles[shown-1].close:0)}
 function pipSize(){return $("pair").value.includes("JPY")?0.01:0.0001}
@@ -191,54 +227,4 @@ function runTimedTicks(){
   updateProgress();update();
  },playIntervalMs);
 }
-async function startTimedCandle(){
- if(!candles.length||shown>=candles.length){$("playStatus").textContent="End of loaded history.";stopPlayback();return}
- if(partialCandle&&currentIntrabars.length){runTimedTicks();$("playStatus").textContent="Resuming candle formation.";return}
- $("play").disabled=true;$("playStatus").textContent="Loading historical 1-minute price data…";
- try{
-  const target=candles[shown],bars=await loadIntrabars(target);
-  currentIntrabars=bars;partialIndex=0;
-  partialCandle={time:target.time,open:bars[0].open,high:bars[0].open,low:bars[0].open,close:bars[0].open};
-  const totalDuration=intervalMinutes($("interval").value)*60000/Number($("playSpeed").value);
-  playIntervalMs=Math.max(100,totalDuration/bars.length);
-  updateProgress();update();
-  $("playStatus").textContent="Forming from "+bars.length+" historical 1-minute candles. Speed "+$("playSpeed").value+"×.";
-  runTimedTicks();
- }catch(e){
-  stopPlayback();$("playStatus").textContent="Timed replay unavailable: "+e.message;
- }
-}
-async function changeTimeframe(){
- if(!candles.length)return;
- stopPlayback();
- const oldInterval=$("interval").dataset.loaded||"5min";
- const anchor=partialCandle?parseStamp(partialCandle.time):parseStamp(candles[Math.max(0,shown-1)].time);
- $("status").textContent="Loading new timeframe and aligning to the same replay time…";
- try{
-  const next=await requestSeries($("interval").value,$("count").value,$("apiKey").value.trim(),$("pair").value);
-  if(!next.length)throw Error("No candles returned for the selected timeframe.");
-  candles=next;
-  let ix=findAtOrBefore(candles,anchor);
-  if(ix<0)ix=0;
-  shown=Math.min(candles.length,ix+1);
-  partialCandle=null;currentIntrabars=[];partialIndex=0;intrabarCache.clear();updateProgress();
-  $("interval").dataset.loaded=$("interval").value;
-  $("status").textContent="Timeframe changed. Replay aligned to "+candles[shown-1].time+" UTC.";
-  update();
- }catch(e){
-  $("interval").value=oldInterval;
-  $("status").textContent="Could not change timeframe: "+e.message;
- }
-}
-$("interval").addEventListener("change",changeTimeframe);
-$("pair").addEventListener("change",()=>{if(candles.length)$("status").textContent="Pair changed. Load historical data again to avoid mixing pairs."});
-$("load").onclick=async()=>{
- const key=$("apiKey").value.trim();
- if(!key){$("status").textContent="Please enter your API key.";return}
- stopPlayback();$("status").textContent="Loading data…";$("load").disabled=true;
- try{
-  candles=await requestSeries($("interval").value,$("count").value,key,$("pair").value);
-  shown=Math.min(30,candles.length);trade=null;drawings=[];partialCandle=null;currentIntrabars=[];partialIndex=0;intrabarCache.clear();
-  $("interval").dataset.loaded=$("interval").value;
-  $("entry").textContent="—";$("result").textContent="—";$("tradeStatus").textContent="No open practice trade.";
-  updateProgress();$("status").textContent="Loaded "+candles.l
+async function startTimedCandl
